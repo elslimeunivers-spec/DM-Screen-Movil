@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+
+        body {
+            background-color: rgb(17, 17, 17);
+            font-family: Times New Roman, Times, serif;
+            color:antiquewhite;
+        }
+
+        .info {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+        padding: 12px;
+        border-radius: 12px;
+        background-color: lightblue;
+        color: black;
+        font-size: clamp(1rem, 1.4vw, 1.35rem);
+        box-sizing: border-box;
+        }
+
+        .info > * {
+        min-width: 0;
+        overflow-wrap: anywhere;
+        }
+
+        .enemy {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 12px;
+        align-items: start;
+        }
+
+        .enemy > * {
+        min-width: 0;
+        box-sizing: border-box;
+        }
+
+        .enemy-info,.stats {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 12px;
+        border-radius: 12px;
+        background-color: rgb(151, 2, 2);
+        color: #f5f5f5;
+        font-size: clamp(1rem, 1.4vw, 1.35rem);
+        }
+
+        .enemy-attack {
+        padding: 12px;
+        border-radius: 10px;
+        background-color: rgba(0, 0, 0, 0.28);
+        min-height: 64px;
+        background-color:rgb(48, 48, 48);
+        color: #f5f5f5;
+        }
+
+        .notas {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 12px;
+            align-items: start;
+            padding: 0;
+            background-color: transparent;
+        }
+
+        .notas > div {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            min-width: 0;
+            overflow-wrap: anywhere;
+            padding: 12px;
+            border-radius: 12px;
+            background-color: rgb(255, 255, 240);
+            color: black;
+        }
+
+        .notas button { align-self: flex-end; font: inherit; cursor: pointer; }
+
+        .notas h2 { color:rgb(187, 1, 201); }
+
+        .stats { background-color: rgb(2, 2, 151); }
+
+        .enemy-info h2 { text-align:center; color:rgb(187, 201, 1);   }
+        
+        .stats h2 { text-align:center; color:antiquewhite;   }
+
+        .stats-edit {
+        padding: 12px;
+        border-radius: 10px;
+        background-color: rgba(0, 0, 0, 0.28);
+        min-height: 64px;
+        background-color:rgb(175, 184, 53);
+        color: #000000;
+        }
+
+        #enemigos {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-top: 12px;
+        }
+
+        .enemy-attack p { margin: 4px 0; }
+        .stats-edit input { width: 6em; font: inherit; }
+        .stats-edit button, .enemy-attack button { font: inherit; cursor: pointer; }
+        .muerto { opacity: 0.45; }
+        .ataques { display: flex; flex-direction: column; gap: 12px; }
+        .info p { margin: 4px 0; white-space: pre-wrap; }
+
+    </style>
+    <title>DM screen</title>
+</head>
+<body>
+    <h1 style="text-align: center;">DM Screen</h1>
+    
+    <input type="file" id="cargar" accept=".json">
+    <button id="guardar">Guardar</button>
+    <button id="nueva-nota">+ Nota</button>
+
+    <div class="info">
+        <div class="notas"></div>
+    </div>
+
+    <br>
+    
+    <div id="enemigos"></div>
+
+    <template id="plantilla-enemigo">
+        <div class="enemy">
+            <div class="enemy-info">
+                <h2 class="nombre" contenteditable="true"></h2>
+                <p class="descripcion" contenteditable="true"></p>
+                <div class="ataques"></div>
+            </div>
+            <div class="stats">
+                <h2>Stats</h2>
+                <p>Health:
+                    <span class="salud" contenteditable="true"></span> /
+                    <span class="salud-max" contenteditable="true"></span>
+                </p>
+                <div class="stats-edit">
+                    <input type="number" class="cantidad" min="0" placeholder="Puntos">
+                    <button class="danar">Daño</button>
+                    <button class="curar">Curar</button>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <template id="plantilla-ataque">
+        <div class="enemy-attack">
+            <p><strong class="ataque-nombre" contenteditable="true"></strong></p>
+            <p class="ataque-detalle" contenteditable="true"></p>
+            <p class="limite">
+                Usos: <span class="quedan"></span> / <span class="total"></span>
+                <button class="usar">Usar</button>
+                <button class="recargar">Recargar</button>
+            </p>
+        </div>
+    </template>
+
+    <script>
+        const contenedor = document.getElementById("enemigos");
+        const plantillaEnemigo = document.getElementById("plantilla-enemigo");
+        const plantillaAtaque = document.getElementById("plantilla-ataque");
+        const cajaInfo = document.querySelector(".notas");
+
+        function crearAtaque(ataque) {
+            const copia = plantillaAtaque.content.cloneNode(true);
+            copia.querySelector(".ataque-nombre").textContent = ataque.nombre;
+            copia.querySelector(".ataque-detalle").textContent = ataque.detalle;
+
+            const limite = copia.querySelector(".limite");
+            copia.querySelector(".enemy-attack").dataset.guardar = ataque.guardar === false ? "no" : "si";
+
+            if (ataque.usos === undefined) { limite.remove(); return copia; }
+
+            let quedan = ataque.quedan ?? ataque.usos;
+            const texto = limite.querySelector(".quedan");
+            const usar = limite.querySelector(".usar");
+
+            function actualizar() { texto.textContent = quedan; usar.disabled = quedan === 0;}
+
+            limite.querySelector(".total").textContent = ataque.usos;
+            usar.addEventListener("click", () => {quedan--;actualizar(); });
+            limite.querySelector(".recargar").addEventListener("click", () => { quedan = ataque.usos; actualizar();});
+
+            actualizar();
+            return copia;
+        }
+
+        function crearEnemigo(enemigo) {
+            const copia = plantillaEnemigo.content.cloneNode(true);
+            const tarjeta = copia.querySelector(".enemy");
+            const salud = copia.querySelector(".salud");
+            const saludMax = copia.querySelector(".salud-max");
+            const cantidad = copia.querySelector(".cantidad");
+            tarjeta.dataset.guardar = enemigo.guardar === false ? "no" : "si";
+
+            copia.querySelector(".nombre").textContent = enemigo.nombre;
+            copia.querySelector(".descripcion").textContent = enemigo.descripcion;
+            saludMax.textContent = enemigo.saludMax ?? enemigo.salud;
+            tarjeta.classList.toggle("muerto", Number(enemigo.salud) === 0);
+            salud.textContent = enemigo.salud;
+
+            const cajaAtaques = copia.querySelector(".ataques");
+            (enemigo.ataques || []).forEach(ataque => {cajaAtaques.appendChild(crearAtaque(ataque));});
+
+            function cambiarSalud(signo) {
+                const puntos = Math.abs(Number(cantidad.value));
+                if (!puntos) return;
+
+                let nueva = Number(salud.textContent) + signo * puntos;
+                nueva = Math.max(0, Math.min(nueva, Number(saludMax.textContent)));
+
+                salud.textContent = nueva;
+                tarjeta.classList.toggle("muerto", nueva === 0);
+                cantidad.value = "";
+            }
+
+            copia.querySelector(".danar").addEventListener("click", () => cambiarSalud(-1));
+            copia.querySelector(".curar").addEventListener("click", () => cambiarSalud(1));
+            cantidad.addEventListener("keydown", evento => {
+                if (evento.key === "Enter") cambiarSalud(-1);
+            });
+
+            return copia;
+        }
+
+        function crearEnemigos(lista) {
+        contenedor.innerHTML = "";
+        lista.forEach(enemigo => contenedor.appendChild(crearEnemigo(enemigo)));
+        }
+
+        function agregarNota(nota) {
+
+            const caja = document.createElement("div");
+            const titulo = document.createElement("h2");
+            const texto = document.createElement("p");
+            const borrar = document.createElement("button");
+
+            titulo.textContent = nota.titulo;
+            texto.textContent = nota.texto;
+            titulo.contentEditable = "true";
+            texto.contentEditable = "true";
+            borrar.textContent = "✕";
+            borrar.addEventListener("click", () => caja.remove());
+            caja.dataset.guardar = nota.guardar === false ? "no" : "si";
+
+            caja.append(titulo, texto, borrar);
+            cajaInfo.appendChild(caja);
+        }
+
+        function crearNotas(notas) {
+            cajaInfo.innerHTML = "";
+            notas.forEach(agregarNota);
+        }
+
+        function cargarDatos(datos) {
+            if (Array.isArray(datos)) { crearEnemigos(datos); return;}
+            if (datos.info) crearNotas(datos.info);
+            if (datos.enemigos) crearEnemigos(datos.enemigos);
+}
+        
+        function recogerDatos() {
+            const info = [...cajaInfo.querySelectorAll(":scope > div")]
+                .filter(caja => caja.dataset.guardar !== "no")
+                .map(caja => ({
+                    titulo: caja.querySelector("h2").innerText,
+                    texto: caja.querySelector("p").innerText
+                }));
+
+            const enemigos = [...contenedor.querySelectorAll(":scope > .enemy")]
+                .filter(tarjeta => tarjeta.dataset.guardar !== "no")
+                .map(tarjeta => ({
+                    nombre: tarjeta.querySelector(".nombre").innerText,
+                    descripcion: tarjeta.querySelector(".descripcion").innerText,
+                    salud: Number(tarjeta.querySelector(".salud").textContent),
+                    saludMax: Number(tarjeta.querySelector(".salud-max").textContent),
+                    ataques: [...tarjeta.querySelectorAll(".enemy-attack")]
+                        .filter(a => a.dataset.guardar !== "no")
+                        .map(a => {
+                            const ataque = {
+                                nombre: a.querySelector(".ataque-nombre").innerText,
+                                detalle: a.querySelector(".ataque-detalle").innerText
+                            };
+                            const total = a.querySelector(".total");
+                            if (total) { 
+                                ataque.usos = Number(total.textContent);
+                                ataque.quedan = Number(a.querySelector(".quedan").textContent);
+                            }
+                            return ataque;
+                        })
+                }));
+
+            return { info, enemigos };
+        }
+
+        function guardarCambios() {
+            const texto = JSON.stringify(recogerDatos(), null, 2);
+            const enlace = document.createElement("a");
+            enlace.href = URL.createObjectURL(new Blob([texto], { type: "application/json" }));
+            enlace.download = "encuentro-guardado.json";
+            enlace.click();
+            setTimeout(() => URL.revokeObjectURL(enlace.href), 1000);
+        }
+
+        document.getElementById("guardar").addEventListener("click", guardarCambios);
+        document.getElementById("nueva-nota").addEventListener("click", () => agregarNota({ titulo: "Nueva nota", texto: "Escribe aquí" })
+);
+
+        document.getElementById("cargar").addEventListener("change", async evento => {
+            const archivo = evento.target.files[0];
+            if (!archivo) return;
+
+            try { cargarDatos(JSON.parse(await archivo.text()));
+            } catch (error) { alert("No pude leer el JSON: " + error.message); }
+            evento.target.value = "";
+        });
+    
+    </script>
+
+</body>
+</html>
